@@ -1,0 +1,6 @@
+{
+  "name": "muleat",
+  "private": true,
+  "description": "뭐 드실래요? 음식 MBTI 점심 룰렛",
+  "engines": { "node": ">=18" }
+}
