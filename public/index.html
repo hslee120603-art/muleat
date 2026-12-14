@@ -607,9 +607,13 @@ a.btn { text-decoration: none; display: inline-block; }
   }
   // 확인해서 근처에 없다고 나온 메뉴만 false
   const isNear = m => { const r = nearby.key === coordKey() && nearby.results[m]; return !r || r.count !== 0; };
+  let lastCutNames = [];
   function nearFilter(list, nameOf) {
     const f = list.filter(x => isNear(nameOf(x)));
-    return f.length >= 2 ? { list: f, cut: list.length - f.length } : { list, cut: 0 };
+    if (f.length < 2) return { list, cut: 0, cutNames: [] };
+    const cutNames = list.filter(x => !isNear(nameOf(x))).map(nameOf);
+    lastCutNames = cutNames;
+    return { list: f, cut: cutNames.length, cutNames };
   }
 
   function useGPS(again) {
@@ -618,6 +622,11 @@ a.btn { text-decoration: none; display: inline-block; }
     navigator.geolocation.getCurrentPosition(pos => {
       S.coords = { lat: pos.coords.latitude, lng: pos.coords.longitude, label: "현재 위치" };
       S.place = ""; save(); autoWx = null; locMsg = ""; again();
+      // 좌표를 동네 이름으로 (예: 서초구 서초동)
+      fetch(`/api/reverse?lat=${S.coords.lat}&lng=${S.coords.lng}`)
+        .then(r => r.ok ? r.json() : null)
+        .then(d => { if (d && d.label && S.coords) { S.coords.label = `현재 위치 · ${d.label}`; save(); again(); } })
+        .catch(() => {});
     }, () => { locMsg = "위치 권한이 거부됐어요. 주소나 역 이름으로 입력해주세요."; again(); },
     { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
   }
@@ -666,7 +675,7 @@ a.btn { text-decoration: none; display: inline-block; }
       nearby.status === "loading" ? `반경 ${NEAR_RADIUS}m 안의 식당을 확인하는 중…` :
       nearby.status === "nokey" ? "근처 식당 자동 확인은 아직 설정 전이에요." :
       nearby.status === "error" ? `근처 식당을 확인하지 못했어요. 지도 링크로 찾아주세요.${nearby.reason ? `<br><span style="font-size:12px">(${esc(nearby.reason)})</span>` : ""}` :
-      nearby.status === "ok" ? (cut ? `반경 ${NEAR_RADIUS}m 안에 식당이 없는 메뉴 ${cut}개는 룰렛에서 뺐어요.` : `룰렛 메뉴 모두 반경 ${NEAR_RADIUS}m 안에 식당이 있어요.`) : "";
+      nearby.status === "ok" ? (cut ? `반경 ${NEAR_RADIUS}m 안에 식당이 없어 룰렛에서 뺐어요: ${esc(lastCutNames.slice(0, 4).join(", "))}${lastCutNames.length > 4 ? ` 외 ${lastCutNames.length - 4}개` : ""}` : `룰렛 메뉴 모두 반경 ${NEAR_RADIUS}m 안에 식당이 있어요.`) : "";
     return `<section class="panel cond" aria-label="오늘 조건">
         <div class="sectionhead"><span class="label">오늘 날씨</span>${manualWx() && autoWx ? `<button class="linkbtn" id="wxauto" type="button">자동으로 되돌리기</button>` : ""}</div>
         <div class="seg" role="group" aria-label="오늘 날씨">${WX.map(([id, label]) => `<button type="button" data-wx="${id}" aria-pressed="${k === id}">${label}</button>`).join("")}</div>
