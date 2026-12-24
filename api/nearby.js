@@ -15,7 +15,7 @@ module.exports = async (req, res) => {
   if (req.method !== "POST") return res.status(405).json({ error: "method" });
   const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
   const lat = Number(body.lat), lng = Number(body.lng);
-  const radius = Math.min(Math.max(Number(body.radius) || 500, 100), 2000);
+  const radius = Math.min(Math.max(Number(body.radius) || 300, 100), 2000);
   const menus = Array.isArray(body.menus) ? body.menus.map(String).slice(0, 30) : [];
   if (!isFinite(lat) || !isFinite(lng) || !menus.length) return res.status(400).json({ error: "bad_request" });
   try {
@@ -29,7 +29,7 @@ module.exports = async (req, res) => {
       const p = d.documents && d.documents[0];
       results[menu] = {
         count: d.meta ? d.meta.total_count : 0,
-        nearest: p ? { name: p.place_name, distance: Number(p.distance), url: p.place_url } : null
+        nearest: p ? { name: p.place_name, distance: Number(p.distance), url: p.place_url, lat: Number(p.y), lng: Number(p.x) } : null
       };
     }));
     res.setHeader("Cache-Control", "s-maxage=3600");

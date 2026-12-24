@@ -198,6 +198,9 @@ button.chip { border: 0; cursor: pointer; }
 .seg button[aria-pressed="true"] { border-color: var(--chili); background: var(--chili-soft); color: var(--chili); }
 .nearest { display: block; text-align: center; color: var(--ink); font-size: 15px; text-decoration: none; padding: 10px 12px; border-radius: 12px; background: var(--leaf-soft); }
 .nearest b { color: var(--leaf); }
+.hrs { display: block; margin-top: 4px; font-size: 13px; font-weight: 600; }
+.hrs.on { color: var(--leaf); }
+.hrs.off { color: var(--chili); }
 .maplinks { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
 a.btn { text-decoration: none; display: inline-block; }
 .winner .maplinks .btn { flex: 0 1 auto; font-size: 14px; }
@@ -568,7 +571,7 @@ a.btn { text-decoration: none; display: inline-block; }
   }
 
   // ---------- 위치 · 자동 날씨 · 근처 식당 (Vercel API) ----------
-  const NEAR_RADIUS = 500;
+  const NEAR_RADIUS = 300;
   let autoWx = null;                       // { kind, temp, feels }
   let wxLoading = false;
   let nearby = { key: null, results: {}, status: "idle" };   // status: idle|loading|ok|nokey|error
@@ -703,7 +706,7 @@ a.btn { text-decoration: none; display: inline-block; }
   function mapLinksHTML(menu) {
     if (!S.place && !S.coords) return `<p class="note">회사 위치를 정하면 근처 식당을 지도에서 바로 찾을 수 있어요.</p>`;
     const r = nearby.key === coordKey() ? nearby.results[menu] : null;
-    const best = r && r.nearest ? `<a class="nearest" href="${esc(r.nearest.url)}" target="_blank" rel="noopener">가장 가까운 곳 <b>${esc(r.nearest.name)}</b> · ${r.nearest.distance}m</a>` : "";
+    const best = r && r.nearest ? `<a class="nearest" href="${esc(r.nearest.url)}" target="_blank" rel="noopener">가장 가까운 곳 <b>${esc(r.nearest.name)}</b> · ${r.nearest.distance}m${hoursBadge(r.nearest)}</a>` : "";
     const q = encodeURIComponent(`${S.place || ""} ${menu}`.trim());
     return `${best}<div class="maplinks">
         <a class="btn ghost small" href="https://map.kakao.com/link/search/${q}" target="_blank" rel="noopener">카카오맵에서 찾기</a>
@@ -715,6 +718,34 @@ a.btn { text-decoration: none; display: inline-block; }
     if (S.added.includes(m)) S.added = S.added.filter(x => x !== m);
     else if (!S.removed.includes(m)) S.removed.push(m);
     save();
+  }
+
+  // ---------- 영업시간 (당첨된 가장 가까운 가게 1곳만 조회) ----------
+  const hoursCache = {};   // "이름|lat|lng" -> 결과, "loading", 또는 "off"
+  let hoursOff = false;
+  const hoursKey = n => `${n.name}|${n.lat}|${n.lng}`;
+  function hoursBadge(n) {
+    if (hoursOff || n.lat == null) return "";
+    const h = hoursCache[hoursKey(n)];
+    if (!h || h === "loading") return `<span class="hrs muted">영업시간 확인 중…</span>`;
+    if (h === "off" || h.open === null) return "";
+    if (h.status === "closed_business") return `<span class="hrs off">폐업 또는 휴업</span>`;
+    if (h.open) return `<span class="hrs on">영업 중${h.closesAt ? ` · ${h.closesAt} 마감` : ""}</span>`;
+    return `<span class="hrs off">영업 전${h.opensAt ? ` · ${h.opensToday === false ? "다음 영업" : "오늘"} ${h.opensAt} 오픈` : ""}</span>`;
+  }
+  function ensureHours(menu, after) {
+    const r = nearby.key === coordKey() ? nearby.results[menu] : null;
+    if (hoursOff || !r || !r.nearest || r.nearest.lat == null) return;
+    const n = r.nearest, k = hoursKey(n);
+    if (hoursCache[k]) return;
+    hoursCache[k] = "loading";
+    fetch(`/api/hours?name=${encodeURIComponent(n.name)}&lat=${n.lat}&lng=${n.lng}`)
+      .then(async res => {
+        if (res.status === 503) { hoursOff = true; hoursCache[k] = "off"; }
+        else hoursCache[k] = res.ok ? await res.json() : "off";
+        after();
+      })
+      .catch(() => { hoursCache[k] = "off"; after(); });
   }
 
   function winnerHTML(menu, extra) {
@@ -799,6 +830,7 @@ a.btn { text-decoration: none; display: inline-block; }
       return;
     }
     box.innerHTML = winnerHTML(winner);
+    ensureHours(winner, () => { if (view === "home" && winner) renderAction(pool); });
     document.getElementById("again").onclick = () => { winner = null; spin(pool); };
     document.getElementById("nonear").onclick = () => { markUnavailable(winner); winner = null; renderHome(); };
     document.getElementById("eat").onclick = () => {
@@ -961,6 +993,7 @@ a.btn { text-decoration: none; display: inline-block; }
       return;
     }
     box.innerHTML = winnerHTML(gWinner, `${attendees().length}명의 점심`);
+    ensureHours(gWinner, () => { if (view === "group" && gWinner) renderGroupAction(live); });
     document.getElementById("again").onclick = () => { gWinner = null; go1(); };
     document.getElementById("nonear").onclick = () => { markUnavailable(gWinner); gWinner = null; renderGroup(); };
     document.getElementById("eat").onclick = () => {
